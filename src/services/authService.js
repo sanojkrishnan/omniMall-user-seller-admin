@@ -19,12 +19,12 @@ export const AuthAPI = {
   // verify otp
   verifyOTP: async (data) => {
     console.log("OTP data:", data);
-    return api.post("auth/verify-otp", data);
+    return api.post("OTP/verify-otp", data);
   },
   //resent otp
   resendOTP: async (data) => {
     console.log("OTP data:", data);
-    return api.post("auth/resend-otp", data);
+    return api.post("OTP/resend/resend-otp", data);
   },
   // reset password
   resetPassword: async (data) => {

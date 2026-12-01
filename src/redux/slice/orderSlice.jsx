@@ -5,8 +5,15 @@ import { orderAPI } from "../../services/orderService.js";
 import { downloadBase64File } from "../../utils/downloadBase64File.js";
 
 const initialState = {
+  // single order (SingleOrderUser)
   orders: null,
   orderId: null,
+  // order list (OrdersReturns)
+  orderList: [],
+  isOrderListLoading: false,
+  orderListError: null,
+  orderListErrorStatus: null,
+  // shared
   orderError: null,
   orderErrorStatus: null,
   isOrderLoading: false,
@@ -24,6 +31,20 @@ const unwrapOrder = (data) => {
   if (data.orderId) return data;
   if (data["0"]) return data["0"];
   return null;
+};
+
+// handles: [order, ...] or { "0": order, "1": order }
+const unwrapOrderList = (data) => {
+  if (!data) return [];
+  if (Array.isArray(data)) return data;
+  return Object.values(data);
+};
+
+// keep the list in sync after cancel / return
+const syncInList = (state, order) => {
+  if (!order) return;
+  const i = state.orderList.findIndex((o) => o.orderId === order.orderId);
+  if (i !== -1) state.orderList[i] = order;
 };
 
 export const addOrder = createAsyncThunk(
@@ -48,6 +69,17 @@ export const fetchSingleOrder = createAsyncThunk(
   },
 );
 
+export const fetchOrders = createAsyncThunk(
+  "orders/fetchOrders",
+  async (_, { rejectWithValue }) => {
+    try {
+      return await orderAPI.fetchOrders();
+    } catch (err) {
+      return rejectWithValue(extractError(err, "Fetching orders failed"));
+    }
+  },
+);
+
 export const cancelOrder = createAsyncThunk(
   "orders/cancelOrder",
   async (orderId, { rejectWithValue }) => {
@@ -55,6 +87,18 @@ export const cancelOrder = createAsyncThunk(
       return await orderAPI.cancelOrder(orderId);
     } catch (err) {
       return rejectWithValue(extractError(err, "Order cancellation failed"));
+    }
+  },
+);
+
+// values = { item, reason, resolution, comments } from the return form
+export const returnOrder = createAsyncThunk(
+  "orders/returnOrder",
+  async ({ orderId, values }, { rejectWithValue }) => {
+    try {
+      return await orderAPI.returnOrder(orderId, values);
+    } catch (err) {
+      return rejectWithValue(extractError(err, "Order return failed"));
     }
   },
 );
@@ -83,6 +127,10 @@ const orderSlice = createSlice({
       state.orderError = null;
       state.orderErrorStatus = null;
     },
+    clearOrderMessage(state) {
+      state.orderMessage = null;
+      state.invoiceMessage = null;
+    },
     clearOrderState(state) {
       state.orders = null;
       state.orderId = null;
@@ -91,7 +139,6 @@ const orderSlice = createSlice({
       state.orderErrorStatus = null;
       state.invoiceMessage = null;
       state.isOrderFetched = false;
-      state.isInvoiceFetched = false;
     },
   },
   extraReducers: (builder) => {
@@ -100,6 +147,7 @@ const orderSlice = createSlice({
         state.isOrderLoading = true;
         state.orderError = null;
         state.orderErrorStatus = null;
+        state.orderMessage = null;
       })
       .addCase(addOrder.fulfilled, (state, action) => {
         state.isOrderLoading = false;
@@ -122,13 +170,27 @@ const orderSlice = createSlice({
         state.isOrderLoading = false;
         state.isOrderFetched = true;
         state.orders = unwrapOrder(action.payload?.data);
-        state.orderMessage = action.payload?.message ?? null;
       })
       .addCase(fetchSingleOrder.rejected, (state, action) => {
         state.isOrderLoading = false;
         state.isOrderFetched = true;
         state.orderError = getErrorMessage(action.payload);
         state.orderErrorStatus = action.payload?.status ?? null;
+      });
+    builder
+      .addCase(fetchOrders.pending, (state) => {
+        state.isOrderListLoading = true;
+        state.orderListError = null;
+        state.orderListErrorStatus = null;
+      })
+      .addCase(fetchOrders.fulfilled, (state, action) => {
+        state.isOrderListLoading = false;
+        state.orderList = unwrapOrderList(action.payload?.data);
+      })
+      .addCase(fetchOrders.rejected, (state, action) => {
+        state.isOrderListLoading = false;
+        state.orderListError = getErrorMessage(action.payload);
+        state.orderListErrorStatus = action.payload?.status ?? null;
       });
     builder
       .addCase(downloadOrderInvoice.pending, (state) => {
@@ -145,8 +207,47 @@ const orderSlice = createSlice({
         state.orderError = getErrorMessage(action.payload);
         state.orderErrorStatus = action.payload?.status ?? null;
       });
+    builder
+      .addCase(cancelOrder.pending, (state) => {
+        state.isOrderLoading = true;
+        state.orderError = null;
+        state.orderErrorStatus = null;
+        state.orderMessage = null;
+      })
+      .addCase(cancelOrder.fulfilled, (state, action) => {
+        state.isOrderLoading = false;
+        const updated = unwrapOrder(action.payload?.data);
+        state.orders = updated;
+        syncInList(state, updated);
+        state.orderMessage = action.payload?.message ?? null;
+      })
+      .addCase(cancelOrder.rejected, (state, action) => {
+        state.isOrderLoading = false;
+        state.orderError = getErrorMessage(action.payload);
+        state.orderErrorStatus = action.payload?.status ?? null;
+      });
+    builder
+      .addCase(returnOrder.pending, (state) => {
+        state.isOrderLoading = true;
+        state.orderError = null;
+        state.orderErrorStatus = null;
+        state.orderMessage = null;
+      })
+      .addCase(returnOrder.fulfilled, (state, action) => {
+        state.isOrderLoading = false;
+        const updated = unwrapOrder(action.payload?.data);
+        state.orders = updated;
+        syncInList(state, updated);
+        state.orderMessage = action.payload?.message ?? null;
+      })
+      .addCase(returnOrder.rejected, (state, action) => {
+        state.isOrderLoading = false;
+        state.orderError = getErrorMessage(action.payload);
+        state.orderErrorStatus = action.payload?.status ?? null;
+      });
   },
 });
 
-export const { clearOrderError, clearOrderState } = orderSlice.actions;
+export const { clearOrderError, clearOrderMessage, clearOrderState } =
+  orderSlice.actions;
 export default orderSlice.reducer;

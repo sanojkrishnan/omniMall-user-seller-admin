@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate, useParams } from "react-router-dom";
 import { useFormik } from "formik";
-import { toast } from "react-toastify";
 import { ShieldCheck } from "lucide-react";
 import {
   addOrder,
@@ -32,12 +31,12 @@ import {
   clearProductError,
   singleProductFetch,
 } from "../redux/slice/productSlice";
-import usePayment from "../hooks/usePayment";
 import {
   placeOrderInitialValues,
   placeOrderSchema,
 } from "../validation/placeOrderSchema";
-import { useToastError } from "../hooks/useToastError.js";
+import CartLoading from "./ui/CartLoading.jsx";
+import ErrorFallback from "./ui/ErrorFallback.jsx";
 
 const flattenErrors = (e) =>
   Object.values(e ?? {}).flatMap((v) =>
@@ -145,9 +144,7 @@ function AddressSection({
 /* ---------- page ---------- */
 export default function PlaceOrder() {
   const dispatch = useDispatch();
-  const navigate = useNavigate();
   const { id } = useParams();
-  const { pay, isProcessing } = usePayment();
 
   // coupon UI state (the server re-validates the code on submit)
   const [couponInput, setCouponInput] = useState("");
@@ -173,25 +170,7 @@ export default function PlaceOrder() {
     validationSchema: placeOrderSchema,
     onSubmit: async (values) => {
       try {
-        // create the order (the slice stores any failure in orderError)
-        const res = await dispatch(addOrder({ values })).unwrap();
-        const order = res.data;
-
-        // COD is complete, so show the backend message and go to the order
-        if (values.paymentMethod === "cod") {
-          toast.success(res.message);
-          navigate(`/user/orders/${order._id}`);
-          return;
-        }
-
-        const result = await pay({ methodId: values.paymentMethod, order });
-        if (result.ok) {
-          toast.success(res.message);
-          navigate(`/user/orders/${order._id}`);
-        } else if (!result.cancelled) {
-          toast.error(result.message); // message returned by usePayment / gateway
-        }
-        // if cancelled, the order stays "pending" and can be retried from My Orders
+        await dispatch(addOrder({ values })).unwrap();
       } catch {
         // addOrder failure: orderError is set in the store and shown by
         // useToastError below, so there is nothing to show here
@@ -202,21 +181,8 @@ export default function PlaceOrder() {
   const { values, errors, setFieldValue } = formik;
   const quantity = values.items[0]?.quantity ?? 1;
 
-  /* ---------- backend errors -> toasts ---------- */
-  useToastError({
-    errorMessage: !isAddressLoading ? addressError : null,
-    fallbackErrorMessage: "Failed to load addresses",
-  });
-
-  useToastError({
-    errorMessage: !isProductLoading ? productError : null,
-    fallbackErrorMessage: "Failed to load the product",
-  });
-
-  useToastError({
-    errorMessage: !isOrderLoading ? orderError : null,
-    fallbackErrorMessage: "Failed to place the order",
-  });
+  const errorFall = productError || addressError || orderError;
+  const loadingFall = isProductLoading || isAddressLoading || isOrderLoading;
 
   /* ---------- load data ---------- */
   useEffect(() => {
@@ -325,86 +291,101 @@ export default function PlaceOrder() {
     <div className="relative min-h-screen bg-white text-black">
       <div className="h-20 w-full" />
 
-      <main className="mx-auto max-w-6xl px-4 pb-20 pt-1 sm:px-6">
-        <BackButtonUser variant="secondary" />
+      {loadingFall && (
+        <div className="flex items-center justify-center w-full h-[80vh]">
+          <CartLoading />
+        </div>
+      )}
 
-        <header className="mb-6">
-          <h1 className="text-3xl font-bold tracking-tight">Place order</h1>
-          <p className="mt-1 text-sm text-neutral-500">
-            {totals.itemCount} {totals.itemCount === 1 ? "item" : "items"} ·
-            review and confirm
-          </p>
-        </header>
+      {!loadingFall && !errorFall && (
+        <main className="mx-auto max-w-6xl px-4 pb-20 pt-1 sm:px-6">
+          <BackButtonUser variant="secondary" />
 
-        <form
-          onSubmit={formik.handleSubmit}
-          className="grid gap-6 lg:grid-cols-[1fr_380px]"
-        >
-          <div className="space-y-6">
-            <AddressSection
-              step={1}
-              addresses={sortedAddresses}
-              selectedId={values.addressId}
-              onSelect={(aid) => setFieldValue("addressId", aid)}
-              loading={isAddressLoading}
-              formError={showErr(errors.addressId)}
-            />
+          <header className="mb-6">
+            <h1 className="text-3xl font-bold tracking-tight">Place order</h1>
+            <p className="mt-1 text-sm text-neutral-500">
+              {totals.itemCount} {totals.itemCount === 1 ? "item" : "items"} ·
+              review and confirm
+            </p>
+          </header>
 
-            <ItemsSection
-              step={2}
-              product={singleProduct}
-              qty={quantity}
-              loading={isProductLoading}
-              error={showErr(
-                typeof errors.items === "string" ? errors.items : undefined,
+          <form
+            onSubmit={formik.handleSubmit}
+            className="grid gap-6 lg:grid-cols-[1fr_380px]"
+          >
+            <div className="space-y-6">
+              <AddressSection
+                step={1}
+                addresses={sortedAddresses}
+                selectedId={values.addressId}
+                onSelect={(aid) => setFieldValue("addressId", aid)}
+                loading={isAddressLoading}
+                formError={showErr(errors.addressId)}
+              />
+
+              <ItemsSection
+                step={2}
+                product={singleProduct}
+                qty={quantity}
+                loading={isProductLoading}
+                error={showErr(
+                  typeof errors.items === "string" ? errors.items : undefined,
+                )}
+                onChangeQty={changeQty}
+              />
+
+              <PaymentSection
+                step={3}
+                value={values.paymentMethod}
+                onChange={(m) => setFieldValue("paymentMethod", m)}
+                error={showErr(errors.paymentMethod)}
+              />
+
+              <NoteSection
+                step={4}
+                note={values.notes}
+                onChange={(n) => setFieldValue("notes", n)}
+              />
+              {showErr(errors.notes) && (
+                <p className="text-xs text-red-500">{errors.notes}</p>
               )}
-              onChangeQty={changeQty}
-            />
+            </div>
 
-            <PaymentSection
-              step={3}
-              value={values.paymentMethod}
-              onChange={(m) => setFieldValue("paymentMethod", m)}
-              error={showErr(errors.paymentMethod)}
+            <OrderSummary
+              totals={totals}
+              coupon={coupon}
+              orderMessage={orderMessage}
+              couponProps={{
+                input: couponInput,
+                error: couponError,
+                onInputChange: setCouponInput,
+                onApply: applyCoupon,
+                onRemove: removeCoupon,
+              }}
+              orderId={orderId}
+              validationErrors={errorMessages}
+              delivery={delivery}
+              paymentId={values.paymentMethod}
+              selectedAddress={selectedAddress}
+              canPlace={
+                !!singleProduct &&
+                !!values.addressId &&
+                !isOrderLoading &&
+                !formik.isSubmitting
+              }
+              onPlace={formik.handleSubmit}
             />
-
-            <NoteSection
-              step={4}
-              note={values.notes}
-              onChange={(n) => setFieldValue("notes", n)}
-            />
-            {showErr(errors.notes) && (
-              <p className="text-xs text-red-500">{errors.notes}</p>
-            )}
+          </form>
+        </main>
+      )}
+      {errorFall && (
+        <>
+          <div className="max-w-6xl mx-auto">
+            <BackButtonUser variant="secondary" />
+            <ErrorFallback error={addressError} />
           </div>
-
-          <OrderSummary
-            totals={totals}
-            coupon={coupon}
-            orderMessage={orderMessage}
-            couponProps={{
-              input: couponInput,
-              error: couponError,
-              onInputChange: setCouponInput,
-              onApply: applyCoupon,
-              onRemove: removeCoupon,
-            }}
-            orderId={orderId}
-            validationErrors={errorMessages}
-            delivery={delivery}
-            paymentId={values.paymentMethod}
-            selectedAddress={selectedAddress}
-            canPlace={
-              !!singleProduct &&
-              !!values.addressId &&
-              !isProcessing &&
-              !isOrderLoading &&
-              !formik.isSubmitting
-            }
-            onPlace={formik.handleSubmit}
-          />
-        </form>
-      </main>
+        </>
+      )}
     </div>
   );
 }

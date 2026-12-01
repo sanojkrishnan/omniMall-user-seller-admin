@@ -18,7 +18,7 @@ import ShoppingPreferences from "../components/ShoppingPreferences";
 import SellerRegister from "../components/SellerRegister";
 import SellerStore from "../pages/user/SellerStore";
 import PlaceOrder from "../components/PlaceOrder";
-import SingleOrderUser from "../components/ui/SingleOrderUser";
+import SingleOrderUser from "../components/SingleOrderUser";
 
 const userRoutes = (
   <>

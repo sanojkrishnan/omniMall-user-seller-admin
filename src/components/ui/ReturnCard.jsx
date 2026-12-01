@@ -7,6 +7,8 @@ import {
 } from "lucide-react";
 import ProductTracker from "./ProductTracker";
 import { useCurrency } from "../../hooks/useCurrency";
+import { Button } from "./Button";
+import { useNavigate } from "react-router-dom";
 
 const returnSteps = (resolution) => [
   { label: "Requested", icon: ClipboardCheck },
@@ -22,6 +24,7 @@ const returnSteps = (resolution) => [
 export default function ReturnCard({ ret }) {
   const done = ret.stage >= 4;
   const inr = useCurrency();
+  const navigate = useNavigate();
   return (
     <article className="rounded-2xl border border-black/15 bg-white transition hover:border-black/60">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-black/10 p-5 sm:px-6">
@@ -55,10 +58,18 @@ export default function ReturnCard({ ret }) {
           <p className="mt-0.5 text-xs text-neutral-500">
             Reason: {ret.reason}
           </p>
+          <p className="text-sm font-medium">
+            {ret.resolution === "Exchange" ? "Exchange" : inr(ret.amount)}
+          </p>
         </div>
-        <p className="text-sm font-medium">
-          {ret.resolution === "Exchange" ? "Exchange" : inr(ret.amount)}
-        </p>
+
+        <Button
+          variant="third"
+          onClick={() => navigate(`/user/shop/product/${ret.productId}`)}
+          className={"w-fit"}
+        >
+          Check product
+        </Button>
       </div>
 
       <div className="border-t border-black/10 px-5 py-5 sm:px-6">

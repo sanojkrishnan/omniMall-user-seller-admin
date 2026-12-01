@@ -17,6 +17,7 @@ import { downloadOrderInvoice } from "../../redux/slice/orderSlice";
 import { useToastError } from "../../hooks/useToastError";
 import { useEffect } from "react";
 import { toast } from "react-toastify";
+import { useDateFormatter } from "../../hooks/useDateFormatter";
 
 const ORDER_STEPS = [
   { label: "Placed", icon: ClipboardCheck },
@@ -26,7 +27,13 @@ const ORDER_STEPS = [
 ];
 
 // backend status -> tracker stage (0-based, same order as ORDER_STEPS)
-const STAGE = { pending: 0, confirmed: 1, shipped: 2, delivered: 3 };
+const STAGE = {
+  pending: 0,
+  confirmed: 1,
+  shipped: 2,
+  "out for delivery": 3,
+  delivered: 4,
+};
 
 const STATUS_LABEL = {
   pending: "Processing",
@@ -47,13 +54,6 @@ const STATUS_STYLES = {
 const RETURN_WINDOW_DAYS = 7;
 const DELIVERY_DAYS = 5; // estimate, until the backend stores a real ETA
 
-const fmtDate = (d) =>
-  new Date(d).toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-
 const addDays = (d, n) => {
   const date = new Date(d);
   date.setDate(date.getDate() + n);
@@ -70,22 +70,24 @@ function StatusBadge({ status }) {
   );
 }
 
-export default function OrderCard({
-  order,
-  handleCancel,
-  handleReturn,
-  handleBuyAgain,
-}) {
+export default function OrderCard({ order, handleCancel, handleReturn }) {
   const inr = useCurrency();
   const navigate = useNavigate();
   const dispatch = useDispatch();
+  const fmtDate = useDateFormatter({ time: false });
 
   const { orderError, isInvoiceLoading, invoiceMessage } = useSelector(
     (state) => state.order,
   );
 
   const { status } = order;
-  const active = ["pending", "confirmed", "shipped"].includes(status);
+  const active = [
+    "pending",
+    "confirmed",
+    "shipped",
+    "out for delivery",
+    "delivered",
+  ].includes(status);
   const canCancel = status === "pending" || status === "confirmed";
 
   // the backend only has createdAt/updatedAt, so these are derived
@@ -95,6 +97,11 @@ export default function OrderCard({
 
   const handleInvoice = () => {
     dispatch(downloadOrderInvoice(order.orderId));
+  };
+  const handleBuyAgain = () => {
+    order.items.forEach((item) => {
+      navigate(`/user/shop/product/${item.productId}`);
+    });
   };
 
   useToastError({
@@ -114,7 +121,7 @@ export default function OrderCard({
         <div className="min-w-0">
           <p className="break-all font-bold">Order #{order.orderId}</p>
           <p className="mt-0.5 text-xs text-neutral-500">
-            Placed {fmtDate(order.createdAt)}
+            Order placed on {fmtDate(order.createdAt)}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -155,13 +162,15 @@ export default function OrderCard({
                 {inr(item.price * item.quantity)}
               </p>
             </div>
-            <Button
-              variant="third"
-              onClick={() => navigate(`/user/shop/product/${item.productId}`)}
-              className={"w-fit"}
-            >
-              Check product
-            </Button>
+            {order.status !== "cancelled" && (
+              <Button
+                variant="third"
+                onClick={() => navigate(`/user/shop/product/${item.productId}`)}
+                className={"w-fit"}
+              >
+                Check product
+              </Button>
+            )}
           </li>
         ))}
       </ul>
@@ -192,7 +201,7 @@ export default function OrderCard({
         )}
         {status === "cancelled" && (
           <p className="flex items-center gap-2 text-sm text-neutral-600">
-            <X className="h-4 w-4 shrink-0" /> Cancelled on{" "}
+            <X className="h-4 w-4 shrink-0" /> Order cancelled on{" "}
             {fmtDate(order.updatedAt)}.
             {order.paymentStatus === "refunded" ||
             order.paymentStatus === "paid"

@@ -14,10 +14,8 @@ import { useCurrency } from "../../hooks/useCurrency";
 import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { downloadOrderInvoice } from "../../redux/slice/orderSlice";
-import { useToastError } from "../../hooks/useToastError";
-import { useEffect } from "react";
-import { toast } from "react-toastify";
 import { useDateFormatter } from "../../hooks/useDateFormatter";
+import { toast } from "react-toastify";
 
 const ORDER_STEPS = [
   { label: "Placed", icon: ClipboardCheck },
@@ -76,9 +74,18 @@ export default function OrderCard({ order, handleCancel, handleReturn }) {
   const dispatch = useDispatch();
   const fmtDate = useDateFormatter({ time: false });
 
-  const { orderError, isInvoiceLoading, invoiceMessage } = useSelector(
-    (state) => state.order,
-  );
+  const { isInvoiceLoading } = useSelector((state) => state.order);
+
+  const handleInvoice = async () => {
+    try {
+      const result = await dispatch(
+        downloadOrderInvoice(order.orderId),
+      ).unwrap();
+      toast.success(result?.message ?? "Invoice downloaded");
+    } catch (err) {
+      toast.error(err ?? "Failed to download invoice");
+    }
+  };
 
   const { status } = order;
   const active = [
@@ -94,26 +101,12 @@ export default function OrderCard({ order, handleCancel, handleReturn }) {
   const eta = fmtDate(addDays(order.createdAt, DELIVERY_DAYS));
   const returnBy = addDays(order.updatedAt, RETURN_WINDOW_DAYS);
   const canReturn = status === "delivered" && new Date() <= returnBy;
-
-  const handleInvoice = () => {
-    dispatch(downloadOrderInvoice(order.orderId));
-  };
   const handleBuyAgain = () => {
     order.items.forEach((item) => {
       navigate(`/user/shop/product/${item.productId}`);
     });
   };
 
-  useToastError({
-    errorMessage: !isInvoiceLoading ? orderError : null,
-    fallbackErrorMessage: "Failed to download invoice",
-  });
-
-  useEffect(() => {
-    if (!isInvoiceLoading && !orderError && invoiceMessage) {
-      toast.success(invoiceMessage);
-    }
-  }, [dispatch, isInvoiceLoading, orderError, invoiceMessage]);
   return (
     <article className="rounded-2xl border border-black/15 bg-white transition hover:border-black/60">
       {/* header */}

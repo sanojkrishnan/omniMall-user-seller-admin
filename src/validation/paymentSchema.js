@@ -53,3 +53,33 @@ export const upiSchema = Yup.object({
 export const phoneSchema = Yup.string()
   .matches(/^\+?[\d\s-]{10,15}$/, "Enter a valid mobile number")
   .required("Enter the mobile number");
+
+export const nameOnCardSchema = Yup.string()
+  .trim()
+  .required("Enter the name on the card");
+
+export const cardEditSchema = Yup.object({
+  nameOnCard: nameOnCardSchema,
+  expiry: expirySchema,
+  isDefault: Yup.boolean(),
+});
+
+export const cardCreateSchema = cardEditSchema.shape({
+  cardNumber: cardNumberSchema,
+});
+
+export const walletCreateSchema = Yup.object({
+  provider: Yup.string().required("Select a wallet"),
+  phone: phoneSchema,
+  isDefault: Yup.boolean(),
+});
+
+export const walletEditSchema = Yup.object({
+  phone: phoneSchema,
+  isDefault: Yup.boolean(),
+});
+
+export const bankSchema = Yup.object({
+  bank: Yup.string().required("Select a bank"),
+  isDefault: Yup.boolean(),
+});

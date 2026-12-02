@@ -8,6 +8,7 @@ const initialState = {
   // single order (SingleOrderUser)
   orders: null,
   orderId: null,
+  orderCount: null,
   // order list (OrdersReturns)
   orderList: [],
   isOrderListLoading: false,
@@ -54,6 +55,17 @@ export const addOrder = createAsyncThunk(
       return await orderAPI.addOrder(values); // returns { message, data }
     } catch (err) {
       return rejectWithValue(extractError(err, "Add order failed"));
+    }
+  },
+);
+export const countOrder = createAsyncThunk(
+  "orders/countOrder",
+  async (_, { rejectWithValue }) => {
+    try {
+      const res = await orderAPI.orderCount();
+      return res.data; // { count, limit, limitReached }
+    } catch (err) {
+      return rejectWithValue(extractError(err, "Order count failed"));
     }
   },
 );
@@ -155,6 +167,23 @@ const orderSlice = createSlice({
         state.orderMessage = action.payload?.message ?? null;
       })
       .addCase(addOrder.rejected, (state, action) => {
+        state.isOrderLoading = false;
+        state.orderError = getErrorMessage(action.payload);
+        state.orderErrorStatus = action.payload?.status ?? null;
+      });
+    builder
+      .addCase(countOrder.pending, (state) => {
+        state.isOrderLoading = true;
+        state.orderError = null;
+        state.orderErrorStatus = null;
+        state.orderMessage = null;
+      })
+      .addCase(countOrder.fulfilled, (state, action) => {
+        state.isOrderLoading = false;
+        state.orderCount = action.payload?.data ?? null;
+        state.orderMessage = action.payload?.message ?? null;
+      })
+      .addCase(countOrder.rejected, (state, action) => {
         state.isOrderLoading = false;
         state.orderError = getErrorMessage(action.payload);
         state.orderErrorStatus = action.payload?.status ?? null;

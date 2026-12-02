@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HeartIcon, ShoppingCart, Check, TriangleAlert } from "lucide-react";
 import { Button } from "./Button";
 import { Rating } from "./Rating";
@@ -8,12 +8,24 @@ import H2 from "./H2";
 import { useHandleCartClick } from "../../hooks/useHandleCartClick";
 import { toast } from "react-toastify";
 import Loading from "../ui/Loading";
+import { countOrder } from "../../redux/slice/orderSlice";
+import { useDispatch, useSelector } from "react-redux";
 
 function ProductCard({ products }) {
   const navigate = useNavigate();
   const handleCartClick = useHandleCartClick();
   const [status, setStatus] = useState({});
   const timeoutsRef = useRef({});
+  const dispatch = useDispatch();
+  const [buying, setBuying] = useState({});
+
+  const { isOrderLoading, orderError, orderCount } = useSelector(
+    (state) => state.order,
+  );
+
+  useEffect(() => {
+    dispatch(countOrder());
+  }, [dispatch]);
 
   const setItemStatus = (id, value) => {
     setStatus((prev) => ({ ...prev, [id]: value }));
@@ -48,6 +60,28 @@ function ProductCard({ products }) {
         setItemStatus(item._id, "idle");
         delete timeoutsRef.current[item._id];
       }, 1800);
+    }
+  };
+
+  const handleBuyNow = async (e, item) => {
+    e.stopPropagation();
+    if (buying[item._id]) return;
+
+    setBuying((prev) => ({ ...prev, [item._id]: true }));
+    try {
+      const res = await dispatch(countOrder()).unwrap();
+
+      if (res.limitReached) {
+        toast.error(
+          `Daily order limit of ${res.limit} reached. Please try again tomorrow.`,
+        );
+        return;
+      }
+      navigate(`/user/shop/place-order/${item._id}`);
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setBuying((prev) => ({ ...prev, [item._id]: false }));
     }
   };
 
@@ -124,13 +158,15 @@ function ProductCard({ products }) {
 
               <div className="flex gap-2 pt-1 mt-auto pb-2">
                 <Button
+                  disabled={!!buying[item._id]}
                   className="flex-1 text-sm py-2"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    navigate(`/user/shop/place-order/${item._id}`);
-                  }}
+                  onClick={(e) => handleBuyNow(e, item)}
                 >
-                  Buy now
+                  {buying[item._id] ? (
+                    <Loading className="size-4" />
+                  ) : (
+                    "Buy now"
+                  )}
                 </Button>
 
                 <Button

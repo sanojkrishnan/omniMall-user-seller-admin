@@ -1,5 +1,4 @@
 import { useState } from "react";
-import * as Yup from "yup";
 import {
   CreditCard,
   Smartphone,
@@ -16,103 +15,82 @@ import { CreatePanel } from "./ui/CreatePanel";
 import { EditPanel } from "./ui/EditPanel";
 import ConfirmProvider from "./ui/ConfirmProvider";
 import { Button } from "./ui/Button";
-import usePayment from "../hooks/usePayment";
-import { UPI_APPS } from "../utils/paymentApps";
 import {
-  cardNumberSchema,
-  expirySchema,
-  phoneSchema,
+  bankSchema,
+  cardCreateSchema,
+  cardEditSchema,
   upiSchema,
+  walletCreateSchema,
+  walletEditSchema,
 } from "../validation/paymentSchema";
-import UpiAppButton, { buildUpiLink } from "./ui/UpiAppButton";
 
-// Note: only the last 4 digits are ever kept. Never store full card numbers or CVV.
-const initialMethods = [];
+/*
+  Shape of a payment method this page can display:
+  card:       { id, type: "card", brand, last4, nameOnCard, expiry, isExpired, isDefault }
+  upi:        { id, type: "upi", upiId, nickname, isDefault }
+  wallet:     { id, type: "wallet", provider, phone, isDefault }
+  netBanking: { id, type: "netBanking", bank, isDefault }
+*/
+const paymentMethods = [];
 
-const openUpiApp = (app) => {
-  // amount / txnRef should come from your order (ideally created by the backend)
-  const link = buildUpiLink(app.scheme, {
-    amount: 1,
-    note: "OmniMall payment",
-  });
-  window.location.href = link;
-};
-
-const SECTIONS = [
+/* ---------- sections shown on the page ---------- */
+const PAYMENT_SECTIONS = [
   {
     type: "card",
     title: "Cards",
     icon: CreditCard,
     addLabel: "Add card",
-    empty: "No cards saved yet.",
+    emptyMessage: "No cards saved yet.",
   },
   {
     type: "upi",
     title: "UPI",
     icon: Smartphone,
     addLabel: "Add UPI ID",
-    empty: "No UPI IDs saved yet.",
+    emptyMessage: "No UPI IDs saved yet.",
   },
   {
     type: "wallet",
     title: "Wallets",
     icon: Wallet,
     addLabel: "Link wallet",
-    empty: "No wallets linked yet.",
+    emptyMessage: "No wallets linked yet.",
   },
   {
     type: "netBanking",
     title: "Net Banking",
     icon: Landmark,
     addLabel: "Link net banking",
-    empty: "No bank attached yet.",
+    emptyMessage: "No bank attached yet.",
   },
 ];
 
-const typeIcon = {
+const iconByType = {
   card: CreditCard,
   upi: Smartphone,
   wallet: Wallet,
   netBanking: Landmark,
 };
 
-/* ---------- helpers ---------- */
-const detectBrand = (digits) => {
-  if (/^4/.test(digits)) return "Visa";
-  if (/^(5[1-5]|2[2-7])/.test(digits)) return "Mastercard";
-  if (/^3[47]/.test(digits)) return "Amex";
-  return "RuPay";
+/* ---------- text shown on each method card ---------- */
+const getMethodTitle = (method) => {
+  if (method.type === "card") return `${method.brand} •••• ${method.last4}`;
+  if (method.type === "upi") return method.nickname || method.upiId;
+  if (method.type === "netBanking") return method.bank;
+  return method.provider;
 };
 
-const methodTitle = (m) =>
-  m.type === "card"
-    ? `${m.brand} •••• ${m.last4}`
-    : m.type === "upi"
-      ? m.nickname || m.upiId
-      : m.provider;
-
-const methodSubtitle = (m) =>
-  m.type === "card"
-    ? `${m.nameOnCard} · Expires ${m.expiry}`
-    : m.type === "upi"
-      ? m.nickname
-        ? m.upiId
-        : "UPI ID"
-      : `Linked to ${m.phone}`;
-
-// keeps exactly one default method across all types
-function normalizeDefaults(list, preferredId) {
-  let next = preferredId
-    ? list.map((m) => ({ ...m, isDefault: m.id === preferredId }))
-    : list;
-  if (next.length && !next.some((m) => m.isDefault)) {
-    next = next.map((m, i) => (i === 0 ? { ...m, isDefault: true } : m));
+const getMethodSubtitle = (method) => {
+  if (method.type === "card") {
+    return `${method.nameOnCard} · Expires ${method.expiry}`;
   }
-  return next;
-}
+  if (method.type === "upi") return method.nickname ? method.upiId : "UPI ID";
+  if (method.type === "netBanking") return "Net banking";
+  return `Linked to ${method.phone}`;
+};
 
-/* ---------- panel config ---------- */
-const defaultField = {
+/* ---------- form fields ---------- */
+const defaultMethodField = {
   name: "isDefault",
   label: "Default method",
   type: "checkbox",
@@ -121,13 +99,23 @@ const defaultField = {
   default: false,
 };
 
-const nameField = {
+const cardNumberField = {
+  name: "cardNumber",
+  label: "Card number",
+  type: "text",
+  span: "full",
+  required: true,
+  placeholder: "eg : (1234, 5678, 9012, 3456)",
+};
+
+const nameOnCardField = {
   name: "nameOnCard",
   label: "Name on card",
   type: "text",
   span: "full",
   required: true,
 };
+
 const expiryField = {
   name: "expiry",
   label: "Expiry (MM/YY)",
@@ -135,6 +123,15 @@ const expiryField = {
   required: true,
   placeholder: "08/28",
 };
+
+const phoneField = {
+  name: "phone",
+  label: "Mobile number",
+  type: "tel",
+  span: "full",
+  required: true,
+};
+
 const upiFields = [
   {
     name: "upiId",
@@ -151,40 +148,53 @@ const upiFields = [
     span: "full",
     placeholder: "Optional, e.g. Personal UPI",
   },
-  defaultField,
+  defaultMethodField,
 ];
-const phoneField = {
-  name: "phone",
-  label: "Mobile number",
-  type: "tel",
+
+const WALLET_NAMES = ["Paytm", "PhonePe", "Amazon Pay", "Mobikwik"];
+
+const walletField = {
+  name: "provider",
+  label: "Wallet",
+  type: "select",
   span: "full",
   required: true,
+  placeholder: "Select a wallet",
+  options: WALLET_NAMES.map((walletName) => ({
+    label: walletName,
+    value: walletName,
+  })),
 };
 
-const CREATE_CONFIG = {
+const BANK_NAMES = [
+  "SBI",
+  "HDFC Bank",
+  "ICICI Bank",
+  "Axis Bank",
+  "Kotak",
+  "Federal Bank",
+];
+const bankField = {
+  name: "bank",
+  label: "Bank",
+  type: "select",
+  span: "full",
+  required: true,
+  placeholder: "Select your bank",
+  options: BANK_NAMES.map((bankName) => ({
+    label: bankName,
+    value: bankName,
+  })),
+};
+
+/* ---------- add / edit panel settings ---------- */
+const CREATE_PANEL_SETTINGS = {
   card: {
     title: "Add a card",
     subtitle: "We only save the last 4 digits. Your CVV is never stored.",
     submitLabel: "Save card",
-    fields: [
-      {
-        name: "cardNumber",
-        label: "Card number",
-        type: "text",
-        span: "full",
-        required: true,
-        placeholder: "1234 5678 9012 3456",
-      },
-      nameField,
-      expiryField,
-      defaultField,
-    ],
-    schema: Yup.object({
-      cardNumber: cardNumberSchema,
-      nameOnCard: Yup.string().trim().required("Enter the name on the card"),
-      expiry: expirySchema,
-      isDefault: Yup.boolean(),
-    }),
+    fields: [cardNumberField, nameOnCardField, expiryField, defaultMethodField],
+    schema: cardCreateSchema,
   },
   upi: {
     title: "Add a UPI ID",
@@ -197,99 +207,62 @@ const CREATE_CONFIG = {
     title: "Link a wallet",
     subtitle: "Choose a wallet and the mobile number linked to it.",
     submitLabel: "Link wallet",
-    fields: [
-      {
-        name: "provider",
-        label: "Wallet",
-        type: "select",
-        span: "full",
-        required: true,
-        placeholder: "Select a wallet",
-        options: ["Paytm", "PhonePe", "Amazon Pay", "Mobikwik"].map((p) => ({
-          label: p,
-          value: p,
-        })),
-      },
-      phoneField,
-      defaultField,
-    ],
-    schema: Yup.object({
-      provider: Yup.string().required("Select a wallet"),
-      phone: phoneSchema,
-      isDefault: Yup.boolean(),
-    }),
+    fields: [walletField, phoneField, defaultMethodField],
+    schema: walletCreateSchema,
+  },
+  netBanking: {
+    title: "Link net banking",
+    subtitle: "Choose the bank you use for net banking.",
+    submitLabel: "Link bank",
+    fields: [bankField, defaultMethodField],
+    schema: bankSchema,
   },
 };
 
-const EDIT_CONFIG = {
+const EDIT_PANEL_SETTINGS = {
   card: {
     title: "Edit card",
-    fields: [nameField, expiryField, defaultField],
-    schema: Yup.object({
-      nameOnCard: Yup.string().trim().required("Enter the name on the card"),
-      expiry: expirySchema,
-      isDefault: Yup.boolean(),
-    }),
-    values: (m) => ({
-      nameOnCard: m.nameOnCard,
-      expiry: m.expiry,
-      isDefault: m.isDefault,
+    fields: [nameOnCardField, expiryField, defaultMethodField],
+    schema: cardEditSchema,
+    getInitialValues: (method) => ({
+      nameOnCard: method.nameOnCard,
+      expiry: method.expiry,
+      isDefault: method.isDefault,
     }),
   },
   upi: {
     title: "Edit UPI ID",
     fields: upiFields,
     schema: upiSchema,
-    values: (m) => ({
-      upiId: m.upiId,
-      nickname: m.nickname,
-      isDefault: m.isDefault,
+    getInitialValues: (method) => ({
+      upiId: method.upiId,
+      nickname: method.nickname,
+      isDefault: method.isDefault,
     }),
   },
   wallet: {
     title: "Edit wallet",
-    fields: [phoneField, defaultField],
-    schema: Yup.object({ phone: phoneSchema, isDefault: Yup.boolean() }),
-    values: (m) => ({ phone: m.phone, isDefault: m.isDefault }),
+    fields: [phoneField, defaultMethodField],
+    schema: walletEditSchema,
+    getInitialValues: (method) => ({
+      phone: method.phone,
+      isDefault: method.isDefault,
+    }),
+  },
+  netBanking: {
+    title: "Edit net banking",
+    fields: [bankField, defaultMethodField],
+    schema: bankSchema,
+    getInitialValues: (method) => ({
+      bank: method.bank,
+      isDefault: method.isDefault,
+    }),
   },
 };
 
-const buildMethod = (kind, values, id) => {
-  const { isDefault, ...rest } = values;
-  if (kind === "card") {
-    const digits = rest.cardNumber.replace(/\s/g, "");
-    // only the brand and last 4 digits leave this function
-    return {
-      id,
-      type: "card",
-      brand: detectBrand(digits),
-      last4: digits.slice(-4),
-      nameOnCard: rest.nameOnCard,
-      expiry: rest.expiry,
-      isDefault,
-    };
-  }
-  if (kind === "upi")
-    return {
-      id,
-      type: "upi",
-      upiId: rest.upiId,
-      nickname: rest.nickname,
-      isDefault,
-    };
-  return {
-    id,
-    type: "wallet",
-    provider: rest.provider,
-    phone: rest.phone,
-    isDefault,
-  };
-};
-
-/* ---------- method card ---------- */
+/* ---------- one saved payment method ---------- */
 function MethodCard({ method, onEdit, onRemove, onSetDefault }) {
-  const Icon = typeIcon[method.type];
-  const expired = method.type === "card";
+  const MethodIcon = iconByType[method.type];
 
   return (
     <article
@@ -301,25 +274,25 @@ function MethodCard({ method, onEdit, onRemove, onSetDefault }) {
     >
       <div className="flex gap-4">
         <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-black">
-          <Icon className="h-5 w-5" strokeWidth={1.7} />
+          <MethodIcon className="h-5 w-5" strokeWidth={1.7} />
         </div>
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="truncate font-bold">{methodTitle(method)}</h3>
+            <h3 className="truncate font-bold">{getMethodTitle(method)}</h3>
             {method.isDefault && (
               <span className="flex items-center gap-1 rounded-full bg-black px-2.5 py-0.5 text-[11px] font-semibold text-white">
                 <Check className="h-3 w-3" /> Default
               </span>
             )}
-            {expired && (
+            {method.isExpired && (
               <span className="rounded-full border border-black px-2.5 py-0.5 text-[11px] font-semibold">
                 Expired
               </span>
             )}
           </div>
           <p className="mt-1 break-all text-sm text-neutral-600">
-            {methodSubtitle(method)}
+            {getMethodSubtitle(method)}
           </p>
         </div>
       </div>
@@ -335,7 +308,7 @@ function MethodCard({ method, onEdit, onRemove, onSetDefault }) {
         >
           <Trash2 className="h-3 w-3" /> Remove
         </Button>
-        {!method.isDefault && !expired && (
+        {!method.isDefault && !method.isExpired && (
           <button
             onClick={onSetDefault}
             className="ml-auto text-xs font-semibold underline underline-offset-4 hover:opacity-60"
@@ -350,60 +323,38 @@ function MethodCard({ method, onEdit, onRemove, onSetDefault }) {
 
 /* ---------- page ---------- */
 export default function PaymentMethods() {
-  const [methods, setMethods] = useState(initialMethods);
+  // add panel (the type is kept after closing so the panel doesn't change while it animates out)
+  const [createType, setCreateType] = useState("card");
+  const [isCreatePanelOpen, setIsCreatePanelOpen] = useState(false);
 
-  // add (kind is kept after closing so the panel doesn't change while animating out)
-  const [createKind, setCreateKind] = useState("card");
-  const [createOpen, setCreateOpen] = useState(false);
-
-  // edit
-  const [editingId, setEditingId] = useState(null);
-  const [editOpen, setEditOpen] = useState(false);
-  const editing = methods.find((m) => m.id === editingId);
-  const editConfig = EDIT_CONFIG[editing?.type ?? "card"];
+  // edit panel
+  const [editingMethodId, setEditingMethodId] = useState(null);
+  const [isEditPanelOpen, setIsEditPanelOpen] = useState(false);
 
   // remove confirmation
-  const [removeTarget, setRemoveTarget] = useState(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [methodToRemove, setMethodToRemove] = useState(null);
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
 
-  const createConfig = CREATE_CONFIG[createKind];
+  const methodBeingEdited = paymentMethods.find(
+    (method) => method.id === editingMethodId,
+  );
+  const createSettings = CREATE_PANEL_SETTINGS[createType];
+  const editSettings = EDIT_PANEL_SETTINGS[methodBeingEdited?.type ?? "card"];
 
-  const { initiatePayment, loading, error } = usePayment();
-
-  const handleCreate = (values) => {
-    const id = Date.now();
-    setMethods((list) =>
-      normalizeDefaults(
-        [...list, buildMethod(createKind, values, id)],
-        values.isDefault ? id : null,
-      ),
-    );
-    setCreateOpen(false);
+  const openCreatePanel = (type) => {
+    setCreateType(type);
+    setIsCreatePanelOpen(true);
   };
 
-  const handleEdit = (values) => {
-    const { isDefault, ...rest } = values;
-    setMethods((list) =>
-      normalizeDefaults(
-        list.map((m) => (m.id === editingId ? { ...m, ...rest } : m)),
-        isDefault ? editingId : null,
-      ),
-    );
-    setEditOpen(false);
+  const openEditPanel = (method) => {
+    setEditingMethodId(method.id);
+    setIsEditPanelOpen(true);
   };
 
-  const handleRemoveResult = (confirmed) => {
-    setConfirmOpen(false);
-    if (!confirmed || !removeTarget) return;
-    setMethods((list) =>
-      normalizeDefaults(
-        list.filter((m) => m.id !== removeTarget.id),
-        null,
-      ),
-    );
+  const openRemoveConfirm = (method) => {
+    setMethodToRemove(method);
+    setIsConfirmOpen(true);
   };
-
-  const setDefault = (id) => setMethods((list) => normalizeDefaults(list, id));
 
   return (
     <div className="relative min-h-screen bg-white text-black">
@@ -421,59 +372,40 @@ export default function PaymentMethods() {
         </header>
 
         <div className="space-y-10">
-          {SECTIONS.map(({ type, title, icon: Icon, addLabel, empty }) => {
-            const list = methods
-              .filter((m) => m.type === type)
-              .sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+          {PAYMENT_SECTIONS.map((section) => {
+            const SectionIcon = section.icon;
+            const methodsInSection = paymentMethods.filter(
+              (method) => method.type === section.type,
+            );
 
             return (
-              <section key={type}>
+              <section key={section.type}>
                 <div className="mb-4 flex items-center justify-between gap-3">
                   <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-widest">
-                    <Icon className="h-4 w-4" /> {title}
+                    <SectionIcon className="h-4 w-4" /> {section.title}
                   </h2>
                   <Button
-                    onClick={() => {
-                      setCreateKind(type);
-                      setCreateOpen(true);
-                    }}
+                    onClick={() => openCreatePanel(section.type)}
                     className="w-fit"
                   >
-                    <Plus className="h-3.5 w-3.5" /> {addLabel}
+                    <Plus className="h-3.5 w-3.5" /> {section.addLabel}
                   </Button>
                 </div>
 
                 <div className="space-y-4">
-                  {type === "upi" && (
-                    <div className="mb-4 grid w-fit grid-cols-2 gap-3 sm:grid-cols-4">
-                      {UPI_APPS.map((app) => (
-                        <UpiAppButton
-                          key={app.id}
-                          app={app}
-                          onOpen={openUpiApp}
-                        />
-                      ))}
-                    </div>
-                  )}
-                  {list.map((m) => (
+                  {methodsInSection.map((method) => (
                     <MethodCard
-                      key={m.id}
-                      method={m}
-                      onEdit={() => {
-                        setEditingId(m.id);
-                        setEditOpen(true);
-                      }}
-                      onRemove={() => {
-                        setRemoveTarget(m);
-                        setConfirmOpen(true);
-                      }}
-                      onSetDefault={() => setDefault(m.id)}
+                      key={method.id}
+                      method={method}
+                      onEdit={() => openEditPanel(method)}
+                      onRemove={() => openRemoveConfirm(method)}
+                      onSetDefault={() => {}}
                     />
                   ))}
 
-                  {list.length === 0 && (
+                  {methodsInSection.length === 0 && (
                     <div className="rounded-2xl border-2 border-dashed border-black/30 px-6 py-8 text-center text-sm text-neutral-500">
-                      {empty}
+                      {section.emptyMessage}
                     </div>
                   )}
                 </div>
@@ -491,37 +423,43 @@ export default function PaymentMethods() {
 
       <CreatePanel
         variant="user"
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        title={createConfig.title}
-        subtitle={createConfig.subtitle}
-        fields={createConfig.fields}
-        validationSchema={createConfig.schema}
-        submitLabel={createConfig.submitLabel}
-        onSubmit={handleCreate}
+        open={isCreatePanelOpen}
+        onClose={() => setIsCreatePanelOpen(false)}
+        title={createSettings.title}
+        subtitle={createSettings.subtitle}
+        fields={createSettings.fields}
+        validationSchema={createSettings.schema}
+        submitLabel={createSettings.submitLabel}
+        onSubmit={() => setIsCreatePanelOpen(false)}
       />
 
       <EditPanel
         variant="user"
-        open={editOpen}
-        onClose={() => setEditOpen(false)}
-        title={editConfig.title}
-        subtitle={editing ? methodTitle(editing) : undefined}
-        fields={editConfig.fields}
-        initialValues={editing ? editConfig.values(editing) : {}}
-        validationSchema={editConfig.schema}
+        open={isEditPanelOpen}
+        onClose={() => setIsEditPanelOpen(false)}
+        title={editSettings.title}
+        subtitle={
+          methodBeingEdited ? getMethodTitle(methodBeingEdited) : undefined
+        }
+        fields={editSettings.fields}
+        initialValues={
+          methodBeingEdited
+            ? editSettings.getInitialValues(methodBeingEdited)
+            : {}
+        }
+        validationSchema={editSettings.schema}
         submitLabel="Save changes"
-        onSubmit={handleEdit}
+        onSubmit={() => setIsEditPanelOpen(false)}
       />
 
       <ConfirmProvider
         variant="user"
-        open={confirmOpen}
-        setOpen={setConfirmOpen}
-        onResult={handleRemoveResult}
+        open={isConfirmOpen}
+        setOpen={setIsConfirmOpen}
+        onResult={() => setIsConfirmOpen(false)}
       >
         Are you sure you want to remove{" "}
-        {removeTarget ? methodTitle(removeTarget) : "this method"}?
+        {methodToRemove ? getMethodTitle(methodToRemove) : "this method"}?
       </ConfirmProvider>
     </div>
   );

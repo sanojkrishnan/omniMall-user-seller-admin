@@ -158,7 +158,7 @@ function ProductCard({ products }) {
 
               <div className="flex gap-2 pt-1 mt-auto pb-2">
                 <Button
-                  disabled={!!buying[item._id]}
+                  disabled={!!buying[item._id] || isOrderLoading}
                   className="flex-1 text-sm py-2"
                   onClick={(e) => handleBuyNow(e, item)}
                 >

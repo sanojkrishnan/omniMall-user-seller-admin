@@ -8,6 +8,7 @@ import { getStoredUser } from "../utils/apiClient";
 import couponSlice from "./slice/couponSlice";
 import addressSlice from "./slice/addressSlice";
 import orderSlice from "./slice/orderSlice";
+import paymentReducer from "./slice/paymentSlice";
 // import paymentSlice from "./slice/paymentSlice";
 
 const storedUser = getStoredUser(); // reads "user" OR "seller" OR "admin" key correctly
@@ -27,7 +28,7 @@ export const store = configureStore({
     coupon: couponSlice,
     address: addressSlice,
     order: orderSlice,
-  
+    payment: paymentReducer,
   },
   preloadedState: {
     auth: {

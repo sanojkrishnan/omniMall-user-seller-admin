@@ -105,7 +105,7 @@ const cardNumberField = {
   type: "text",
   span: "full",
   required: true,
-  placeholder: "eg : (1234, 5678, 9012, 3456)",
+  placeholder: "eg : (1234 5678 9012 3456)",
 };
 
 const nameOnCardField = {

@@ -310,12 +310,12 @@ export default function OrdersReturns() {
         {tab === "orders" ? (
           <>
             {/* filters */}
-            <div className="-mx-4 mb-5 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+            <div className="-mx-4 mb-5 grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2 px-4 pb-1 sm:mx-0 sm:px-0">
               {FILTERS.map((item) => (
                 <button
                   key={item}
                   onClick={() => setFilter(item)}
-                  className={`flex shrink-0 items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold transition ${
+                  className={`flex justify-center shrink-0 items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold transition ${
                     filter === item
                       ? "border-black bg-black text-white"
                       : "border-black/25 hover:border-black"

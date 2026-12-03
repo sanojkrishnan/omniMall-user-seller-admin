@@ -15,6 +15,10 @@ import OrderSummary from "./ui/OrderSummary";
 import AddressCard from "./ui/AddressCard";
 import Section from "./ui/Section";
 import Radio from "./ui/Radio";
+import { toast } from "react-toastify";
+import useRazorpayCheckout from "../hooks/useRazorpayCheckout";
+import { useToastError } from "../hooks/useToastError"; // adjust to your path
+import { resetPayment } from "../redux/slice/paymentSlice";
 import {
   COD_FEE,
   COUPONS,
@@ -164,19 +168,50 @@ export default function PlaceOrder() {
     (state) => state.product,
   );
 
+  const navigate = useNavigate();
+  const { pay, isPaying } = useRazorpayCheckout();
+  const { paymentError } = useSelector((state) => state.payment);
+
+  useToastError({ errorMessage: paymentError });
   /* ---------- form (matches placeOrderSchema) ---------- */
   const formik = useFormik({
     initialValues: placeOrderInitialValues, // { items, addressId, paymentMethod, couponCode, notes }
     validationSchema: placeOrderSchema,
     onSubmit: async (values) => {
+      let created;
       try {
-        await dispatch(addOrder({ values })).unwrap();
+        created = await dispatch(addOrder({ values })).unwrap();
       } catch {
-        // addOrder failure: orderError is set in the store and shown by
-        // useToastError below, so there is nothing to show here
+        return; // orderError is in the store and shown by useToastError
       }
+
+      if (values.paymentMethod === "cod") return; // COD flow unchanged
+
+      const newOrderId = created.data;
+      if (!newOrderId) return;
+
+      await pay({
+        orderId: newOrderId,
+        user: { name: selectedAddress?.name, phone: selectedAddress?.phone },
+        onSuccess: (data) => {
+          toast.success(data.message); // backend message
+          navigate(`/user/orders/${newOrderId}`);
+        },
+        onDismiss: () => {
+          toast.info("Payment pending. You can complete it from your orders.");
+          navigate(`/user/orders/${newOrderId}`);
+        },
+      });
     },
   });
+
+  useEffect(() => {
+    return () => {
+      dispatch(clearOrderError());
+      dispatch(clearOrderState());
+      dispatch(resetPayment());
+    };
+  }, [dispatch]);
 
   const { values, errors, setFieldValue } = formik;
   const quantity = values.items[0]?.quantity ?? 1;
@@ -371,7 +406,8 @@ export default function PlaceOrder() {
                 !!singleProduct &&
                 !!values.addressId &&
                 !isOrderLoading &&
-                !formik.isSubmitting
+                !formik.isSubmitting &&
+                !isPaying
               }
               onPlace={formik.handleSubmit}
             />

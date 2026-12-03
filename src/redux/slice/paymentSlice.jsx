@@ -1,70 +1,72 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
-import { extractError } from "../../utils/errorExtractor.js";
-import { getErrorMessage } from "../../utils/getErrorMessage.js";
-import { paymentAPI } from "../../services/paymentService.js";
+import { paymentAPI } from "../../services/paymentService";
 
-const initialState = {
-  // single order (SingleOrderUser)
-  paymentMethods: [],
-  isPaymentMethodsLoading: false,
-  paymentError: null,
-  paymentMessage: null,
-};
-
-export const fetchPaymentMethods = createAsyncThunk(
-  "payments/fetchPaymentMethods",
-  async (_, { rejectWithValue }) => {
+export const createRazorpayOrder = createAsyncThunk(
+  "payment/createRazorpayOrder",
+  async (payload, { rejectWithValue }) => {
     try {
-      return await paymentAPI.fetchPaymentMethods(); // returns { message, data }
+      return await paymentAPI.createRazorpayOrder(payload);
     } catch (err) {
-      return rejectWithValue(extractError(err, "Fetch payment methods failed"));
+      return rejectWithValue(err.response?.data?.message || err.message);
     }
   },
 );
 
+export const verifyRazorpayPayment = createAsyncThunk(
+  "payment/verifyRazorpayPayment",
+  async (payload, { rejectWithValue }) => {
+    try {
+      return await paymentAPI.verifyRazorpayPayment(payload);
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || err.message);
+    }
+  },
+);
+
+const initialState = {
+  razorpayOrder: null,
+  paymentError: null,
+  paymentMessage: null,
+  isPaymentLoading: false,
+};
+
 const paymentSlice = createSlice({
-  name: "payments",
+  name: "payment",
   initialState,
   reducers: {
-    clearPaymentError(state) {
-      state.paymentError = null;
-      state.paymentErrorStatus = null;
-    },
-    clearPaymentMessage(state) {
-      state.paymentMessage = null;
-    },
-    clearPaymentState(state) {
-      state.paymentMethods = [];
-      state.isPaymentMethodsLoading = false;
-      state.paymentError = null;
-      state.paymentMessage = null;
-      state.orderError = null;
-      state.orderErrorStatus = null;
-      state.invoiceMessage = null;
-      state.isOrderFetched = false;
+    resetPayment: () => initialState,
+    setPaymentError: (state, action) => {
+      state.paymentError = action.payload;
     },
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchPaymentMethods.pending, (state) => {
-        state.isPaymentMethodsLoading = true;
+      .addCase(createRazorpayOrder.pending, (state) => {
+        state.isPaymentLoading = true;
         state.paymentError = null;
-        state.paymentErrorStatus = null;
-        state.paymentMessage = null;
       })
-      .addCase(fetchPaymentMethods.fulfilled, (state, action) => {
-        state.isPaymentMethodsLoading = false;
-        state.paymentMethods = action.payload?.data ?? [];
-        state.paymentMessage = action.payload?.message ?? null;
+      .addCase(createRazorpayOrder.fulfilled, (state, action) => {
+        state.isPaymentLoading = false;
+        state.razorpayOrder = action.payload;
       })
-      .addCase(fetchPaymentMethods.rejected, (state, action) => {
-        state.isPaymentMethodsLoading = false;
-        state.paymentError = getErrorMessage(action.payload);
-        state.paymentErrorStatus = action.payload?.status ?? null;
+      .addCase(createRazorpayOrder.rejected, (state, action) => {
+        state.isPaymentLoading = false;
+        state.paymentError = action.payload;
+      })
+      .addCase(verifyRazorpayPayment.pending, (state) => {
+        state.isPaymentLoading = true;
+        state.paymentError = null;
+      })
+      .addCase(verifyRazorpayPayment.fulfilled, (state, action) => {
+        state.isPaymentLoading = false;
+        state.paymentMessage = action.payload.message;
+      })
+      .addCase(verifyRazorpayPayment.rejected, (state, action) => {
+        state.isPaymentLoading = false;
+        state.paymentError = action.payload;
       });
   },
 });
 
-export const { clearPaymentError, clearPaymentMessage, clearPaymentState } =
-  paymentSlice.actions;
+export const { resetPayment, setPaymentError } = paymentSlice.actions;
 export default paymentSlice.reducer;

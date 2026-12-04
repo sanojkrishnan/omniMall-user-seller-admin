@@ -29,7 +29,7 @@ export default function useRazorpayCheckout() {
         return;
       }
 
-      const { razorpayOrderId, amount, currency } = created.payload;
+      const { razorpayOrderId, amount, currency } = created.payload.data;
 
       const rzp = new window.Razorpay({
         key: import.meta.env.VITE_RAZORPAY_KEY_ID,

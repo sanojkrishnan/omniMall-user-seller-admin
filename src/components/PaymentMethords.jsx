@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CreditCard,
   Smartphone,
@@ -23,15 +23,19 @@ import {
   walletCreateSchema,
   walletEditSchema,
 } from "../validation/paymentSchema";
-
-/*
-  Shape of a payment method this page can display:
-  card:       { id, type: "card", brand, last4, nameOnCard, expiry, isExpired, isDefault }
-  upi:        { id, type: "upi", upiId, nickname, isDefault }
-  wallet:     { id, type: "wallet", provider, phone, isDefault }
-  netBanking: { id, type: "netBanking", bank, isDefault }
-*/
-const paymentMethods = [];
+import { useDispatch, useSelector } from "react-redux";
+import { toast } from "react-toastify";
+import ErrorFallback from "./ui/ErrorFallback";
+import CartLoading from "./ui/CartLoading";
+import { useToastError } from "../hooks/useToastError";
+import {
+  addPaymentMethod,
+  clearPaymentMethodError,
+  fetchPaymentMethods,
+  removePaymentMethod,
+  setDefaultPaymentMethod,
+  updatePaymentMethod,
+} from "../redux/slice/paymentMethodSlice";
 
 /* ---------- sections shown on the page ---------- */
 const PAYMENT_SECTIONS = [
@@ -321,7 +325,6 @@ function MethodCard({ method, onEdit, onRemove, onSetDefault }) {
   );
 }
 
-/* ---------- page ---------- */
 export default function PaymentMethods() {
   // add panel (the type is kept after closing so the panel doesn't change while it animates out)
   const [createType, setCreateType] = useState("card");
@@ -334,6 +337,32 @@ export default function PaymentMethods() {
   // remove confirmation
   const [methodToRemove, setMethodToRemove] = useState(null);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+
+  const dispatch = useDispatch();
+  const {
+    paymentMethods,
+    isPaymentMethodsFetched,
+    paymentMethodsError,
+    paymentMethodsErrorStatus,
+    paymentMethodError,
+  } = useSelector((state) => state.paymentMethod);
+
+  const loadPaymentMethods = () => dispatch(fetchPaymentMethods());
+
+  useEffect(() => {
+    dispatch(fetchPaymentMethods());
+    // clear leftover errors so they don't toast again when the page is reopened
+    return () => {
+      dispatch(clearPaymentMethodError());
+    };
+  }, [dispatch]);
+
+  // toast for add / edit / remove / set default errors
+  // (the list error is handled by ErrorFallback, which has its own toast)
+  useToastError({
+    errorMessage: paymentMethodError,
+    fallbackErrorMessage: "Something went wrong with your payment method",
+  });
 
   const methodBeingEdited = paymentMethods.find(
     (method) => method.id === editingMethodId,
@@ -356,6 +385,41 @@ export default function PaymentMethods() {
     setIsConfirmOpen(true);
   };
 
+  // runs a thunk, toasts the success message, returns true on success
+  // (errors are toasted by useToastError)
+  const runAction = async (action) => {
+    try {
+      const result = await dispatch(action).unwrap();
+      if (result?.message) toast.success(result.message);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleCreate = async (values) => {
+    const isSaved = await runAction(
+      addPaymentMethod({ values: { ...values, type: createType } }),
+    );
+    if (isSaved) setIsCreatePanelOpen(false);
+  };
+
+  const handleEdit = async (values) => {
+    const isSaved = await runAction(
+      updatePaymentMethod({ methodId: editingMethodId, values }),
+    );
+    if (isSaved) setIsEditPanelOpen(false);
+  };
+
+  const handleRemove = async (isConfirmed) => {
+    setIsConfirmOpen(false);
+    if (!isConfirmed || !methodToRemove) return;
+    await runAction(removePaymentMethod(methodToRemove.id));
+  };
+
+  const handleSetDefault = (method) =>
+    runAction(setDefaultPaymentMethod(method.id));
+
   return (
     <div className="relative min-h-screen bg-white text-black">
       {/* spacer for the fixed navbar */}
@@ -364,61 +428,81 @@ export default function PaymentMethods() {
       <main className="mx-auto max-w-6xl px-4 pb-20 pt-1 sm:px-6">
         <BackButtonUser variant="secondary" />
 
-        <header className="mb-8">
-          <h1 className="text-3xl font-bold tracking-tight">Payment Methods</h1>
-          <p className="mt-1 text-sm text-neutral-500">
-            Save your cards, UPI IDs and wallets for faster checkout.
-          </p>
-        </header>
+        {!isPaymentMethodsFetched && (
+          <div className="flex items-center justify-center w-full h-[80vh] ">
+            <CartLoading />
+          </div>
+        )}
 
-        <div className="space-y-10">
-          {PAYMENT_SECTIONS.map((section) => {
-            const SectionIcon = section.icon;
-            const methodsInSection = paymentMethods.filter(
-              (method) => method.type === section.type,
-            );
+        {isPaymentMethodsFetched && paymentMethodsError && (
+          <ErrorFallback
+            loading={!isPaymentMethodsFetched}
+            error={paymentMethodsError}
+            statusCode={paymentMethodsErrorStatus}
+            onRetry={loadPaymentMethods}
+          />
+        )}
 
-            return (
-              <section key={section.type}>
-                <div className="mb-4 flex items-center justify-between gap-3">
-                  <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-widest">
-                    <SectionIcon className="h-4 w-4" /> {section.title}
-                  </h2>
-                  <Button
-                    onClick={() => openCreatePanel(section.type)}
-                    className="w-fit"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> {section.addLabel}
-                  </Button>
-                </div>
+        {isPaymentMethodsFetched && !paymentMethodsError && (
+          <>
+            <header className="mb-8">
+              <h1 className="text-3xl font-bold tracking-tight">
+                Payment Methods
+              </h1>
+              <p className="mt-1 text-sm text-neutral-500">
+                Save your cards, UPI IDs and wallets for faster checkout.
+              </p>
+            </header>
+            <div className="space-y-10">
+              {PAYMENT_SECTIONS.map((section) => {
+                const SectionIcon = section.icon;
+                const methodsInSection = paymentMethods.filter(
+                  (method) => method.type === section.type,
+                );
 
-                <div className="space-y-4">
-                  {methodsInSection.map((method) => (
-                    <MethodCard
-                      key={method.id}
-                      method={method}
-                      onEdit={() => openEditPanel(method)}
-                      onRemove={() => openRemoveConfirm(method)}
-                      onSetDefault={() => {}}
-                    />
-                  ))}
-
-                  {methodsInSection.length === 0 && (
-                    <div className="rounded-2xl border-2 border-dashed border-black/30 px-6 py-8 text-center text-sm text-neutral-500">
-                      {section.emptyMessage}
+                return (
+                  <section key={section.type}>
+                    <div className="mb-4 flex items-center justify-between gap-3">
+                      <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-widest">
+                        <SectionIcon className="h-4 w-4" /> {section.title}
+                      </h2>
+                      <Button
+                        onClick={() => openCreatePanel(section.type)}
+                        className="w-fit"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> {section.addLabel}
+                      </Button>
                     </div>
-                  )}
-                </div>
-              </section>
-            );
-          })}
-        </div>
 
-        <p className="mt-10 flex items-start gap-2 text-xs text-neutral-500">
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
-          Your payment details are encrypted. We never store your full card
-          number or CVV.
-        </p>
+                    <div className="space-y-4">
+                      {methodsInSection.map((method) => (
+                        <MethodCard
+                          key={method.id}
+                          method={method}
+                          onEdit={() => openEditPanel(method)}
+                          onRemove={() => openRemoveConfirm(method)}
+                          onSetDefault={() => handleSetDefault(method)}
+                        />
+                      ))}
+
+                      {methodsInSection.length === 0 && (
+                        <div className="rounded-2xl border-2 border-dashed border-black/30 px-6 py-8 text-center text-sm text-neutral-500">
+                          {section.emptyMessage}
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+
+            <p className="mt-10 flex items-start gap-2 text-xs text-neutral-500">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+              Your payment details are encrypted. We never store your full card
+              number or CVV.
+            </p>
+          </>
+        )}
       </main>
 
       <CreatePanel
@@ -430,7 +514,7 @@ export default function PaymentMethods() {
         fields={createSettings.fields}
         validationSchema={createSettings.schema}
         submitLabel={createSettings.submitLabel}
-        onSubmit={() => setIsCreatePanelOpen(false)}
+        onSubmit={handleCreate}
       />
 
       <EditPanel
@@ -449,14 +533,14 @@ export default function PaymentMethods() {
         }
         validationSchema={editSettings.schema}
         submitLabel="Save changes"
-        onSubmit={() => setIsEditPanelOpen(false)}
+        onSubmit={handleEdit}
       />
 
       <ConfirmProvider
         variant="user"
         open={isConfirmOpen}
         setOpen={setIsConfirmOpen}
-        onResult={() => setIsConfirmOpen(false)}
+        onResult={handleRemove}
       >
         Are you sure you want to remove{" "}
         {methodToRemove ? getMethodTitle(methodToRemove) : "this method"}?

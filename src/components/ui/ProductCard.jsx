@@ -123,7 +123,10 @@ function ProductCard({ products }) {
               <button
                 className="absolute top-2.5 right-2.5 bg-white border border-gray-100 rounded-full w-8 h-8 flex items-center justify-center text-gray-300 hover:text-red-400 transition-colors"
                 aria-label="Add to wishlist"
-                onClick={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  dispatch(toggleWishlist(item._id));
+                }}
               >
                 <HeartIcon className="size-4" />
               </button>

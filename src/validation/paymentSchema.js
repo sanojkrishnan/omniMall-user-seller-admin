@@ -1,5 +1,9 @@
 import * as Yup from "yup";
 
+/* ---------- helpers ---------- */
+const EXPIRY_FORMAT = /^(0[1-9]|1[0-2])\/\d{2}$/;
+
+// Luhn check for card numbers
 const luhn = (num) => {
   let sum = 0;
   let alt = false;
@@ -15,6 +19,7 @@ const luhn = (num) => {
   return sum % 10 === 0;
 };
 
+// "MM/YY" is valid through the end of that month
 const isExpired = (expiry) => {
   const [mm, yy] = expiry.split("/").map(Number);
   const now = new Date();
@@ -25,49 +30,67 @@ const isExpired = (expiry) => {
   );
 };
 
+/* ---------- single fields ---------- */
 export const cardNumberSchema = Yup.string()
   .required("Enter the card number")
   .test("card-number", "Enter a valid card number", (v) => {
-    const d = (v || "").replace(/\s/g, "");
-    return /^\d{13,19}$/.test(d) && luhn(d);
+    const digits = (v || "").replace(/[\s-]/g, "");
+    return /^\d{13,19}$/.test(digits) && luhn(digits);
   });
 
+// create: valid MM/YY and not in the past
 export const expirySchema = Yup.string()
   .required("Enter the expiry date")
   .test("expiry", "Enter a valid future date (MM/YY)", (v) => {
-    const m = /^(0[1-9]|1[0-2])\/(\d{2})$/.exec(v || "");
-    return !!m && !isExpired(v);
+    const match = EXPIRY_FORMAT.exec(v || "");
+    return !!match && !isExpired(v);
   });
 
-export const upiSchema = Yup.object({
-  upiId: Yup.string()
-    .matches(
-      /^[\w.-]{2,}@[a-zA-Z]{2,}$/,
-      "Enter a valid UPI ID, e.g. name@bank",
-    )
-    .required("Enter the UPI ID"),
-  nickname: Yup.string().max(24, "Keep it under 24 characters"),
-  isDefault: Yup.boolean(),
-});
-
-export const phoneSchema = Yup.string()
-  .matches(/^\+?[\d\s-]{10,15}$/, "Enter a valid mobile number")
-  .required("Enter the mobile number");
+// edit: format only, so an expired card can still be renamed
+// (the backend rejects a changed expiry that is in the past)
+export const expiryEditSchema = Yup.string()
+  .required("Enter the expiry date")
+  .matches(EXPIRY_FORMAT, "Enter the expiry as MM/YY");
 
 export const nameOnCardSchema = Yup.string()
   .trim()
+  .min(2, "Name must be at least 2 characters")
+  .max(60, "Name must be under 60 characters")
   .required("Enter the name on the card");
 
+export const phoneSchema = Yup.string()
+  .trim()
+  .matches(/^[6-9]\d{9}$/, "Enter a valid 10-digit mobile number")
+  .required("Enter the mobile number");
+
+/* ---------- UPI ---------- */
+export const upiSchema = Yup.object({
+  upiId: Yup.string()
+    .trim()
+    .matches(
+      /^[\w.-]{2,256}@[a-zA-Z]{2,64}$/,
+      "Enter a valid UPI ID, e.g. name@bank",
+    )
+    .required("Enter the UPI ID"),
+  nickname: Yup.string().trim().max(30, "Keep it under 30 characters"),
+  isDefault: Yup.boolean(),
+});
+
+/* ---------- cards ---------- */
 export const cardEditSchema = Yup.object({
+  nameOnCard: nameOnCardSchema,
+  expiry: expiryEditSchema,
+  isDefault: Yup.boolean(),
+});
+
+export const cardCreateSchema = Yup.object({
+  cardNumber: cardNumberSchema,
   nameOnCard: nameOnCardSchema,
   expiry: expirySchema,
   isDefault: Yup.boolean(),
 });
 
-export const cardCreateSchema = cardEditSchema.shape({
-  cardNumber: cardNumberSchema,
-});
-
+/* ---------- wallets ---------- */
 export const walletCreateSchema = Yup.object({
   provider: Yup.string().required("Select a wallet"),
   phone: phoneSchema,
@@ -79,6 +102,7 @@ export const walletEditSchema = Yup.object({
   isDefault: Yup.boolean(),
 });
 
+/* ---------- net banking ---------- */
 export const bankSchema = Yup.object({
   bank: Yup.string().required("Select a bank"),
   isDefault: Yup.boolean(),

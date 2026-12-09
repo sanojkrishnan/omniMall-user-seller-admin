@@ -1,5 +1,4 @@
-import { useState } from "react";
-import * as Yup from "yup";
+import { useEffect, useState } from "react";
 import {
   Mail,
   KeyRound,
@@ -15,10 +14,9 @@ import ToggleSwitch from "./ui/ToggleSwitch";
 import { Button } from "./ui/Button";
 import { logout } from "../redux/slice/authSlice";
 import { useNavigate } from "react-router-dom";
-import { useDispatch } from "react-redux";
-
-/* ---------- static data ---------- */
-const email = "aarav.menon@example.com";
+import { useDispatch, useSelector } from "react-redux";
+import { passwordSchema } from "../validation/passwordSchema";
+import { singleSellerFetch } from "../redux/slice/sellerSlice";
 
 /* ---------- change password panel config ---------- */
 const PASSWORD_FIELDS = [
@@ -47,20 +45,6 @@ const PASSWORD_FIELDS = [
     required: true,
   },
 ];
-
-const passwordSchema = Yup.object({
-  currentPassword: Yup.string().required("Enter your current password"),
-  newPassword: Yup.string()
-    .min(8, "Password must be at least 8 characters")
-    .matches(/[A-Z]/, "Include at least one uppercase letter")
-    .matches(/[0-9]/, "Include at least one number")
-    .matches(/[!@#$%^&*]/, "Include at least one special character")
-    .notOneOf([Yup.ref("currentPassword")], "New password must be different")
-    .required("Enter a new password"),
-  confirmPassword: Yup.string()
-    .oneOf([Yup.ref("newPassword"), null], "Passwords must match")
-    .required("Confirm your new password"),
-});
 
 /* ---------- small pieces ---------- */
 function Section({ title, hint, children }) {
@@ -100,6 +84,14 @@ export default function LoginSecurity() {
   const [loginAlerts, setLoginAlerts] = useState(true);
   const [passwordChanged, setPasswordChanged] = useState("3 months ago");
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const { user, userUpdating, userUpdateError, message } = useSelector(
+    (state) => state.auth,
+  );
+
+  useEffect(() => {
+    dispatch(singleSellerFetch());
+  }, [dispatch]);
+
   const [confirm, setConfirm] = useState({
     open: false,
     message: "",
@@ -136,7 +128,7 @@ export default function LoginSecurity() {
 
         <div className="space-y-10">
           <Section title="Sign in">
-            <Row icon={Mail} title="Login email" desc={email} />
+            <Row icon={Mail} title="Login email" desc={user?.email} />
             <Row
               icon={KeyRound}
               title="Password"
@@ -183,6 +175,15 @@ export default function LoginSecurity() {
               />
             </Row>
           </Section>
+
+          {/* <div className="w-full cursor-pointer flex justify-end">
+                <P2
+                  className="text-blue-600 text-right"
+                  onClick={() => setForgotPassClick(true)}
+                >
+                  Forgot Password
+                </P2>
+              </div> */}
 
           <Section title="Account Actions">
             <Row

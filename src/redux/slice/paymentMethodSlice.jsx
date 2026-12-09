@@ -91,7 +91,11 @@ export const removePaymentMethod = createAsyncThunk(
   async (methodId, { rejectWithValue }) => {
     try {
       const res = await paymentMethodAPI.removePaymentMethod(methodId);
-      return { message: res.message, methodId };
+      return {
+        message: res.message,
+        methodId,
+        defaultId: res.data?.defaultId ?? null, // method the backend promoted
+      };
     } catch (err) {
       return rejectWithValue(
         extractError(err, "Removing payment method failed"),
@@ -200,6 +204,11 @@ const paymentMethodSlice = createSlice({
         state.paymentMethods = state.paymentMethods.filter(
           (method) => method.id !== action.payload.methodId,
         );
+        if (action.payload.defaultId) {
+          state.paymentMethods.forEach((method) => {
+            method.isDefault = method.id === action.payload.defaultId;
+          });
+        }
         state.paymentMethodMessage = action.payload?.message ?? null;
       })
       .addCase(removePaymentMethod.rejected, (state, action) => {

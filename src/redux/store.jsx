@@ -10,6 +10,7 @@ import addressSlice from "./slice/addressSlice";
 import orderSlice from "./slice/orderSlice";
 import paymentReducer from "./slice/paymentSlice";
 import paymentMethodReducer from "./slice/paymentMethodSlice";
+import wishlistReducer from "./slice/wishlistSlice";
 
 const storedUser = getStoredUser(); // reads "user" OR "seller" OR "admin" key correctly
 
@@ -30,6 +31,7 @@ export const store = configureStore({
     order: orderSlice,
     payment: paymentReducer,
     paymentMethod: paymentMethodReducer,
+    wishlist: wishlistReducer,
   },
   preloadedState: {
     auth: {

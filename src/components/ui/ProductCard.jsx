@@ -10,6 +10,7 @@ import { toast } from "react-toastify";
 import Loading from "../ui/Loading";
 import { countOrder } from "../../redux/slice/orderSlice";
 import { useDispatch, useSelector } from "react-redux";
+import { fetchWishlist, toggleWishlist } from "../../redux/slice/wishlistSlice";
 
 function ProductCard({ products }) {
   const navigate = useNavigate();
@@ -22,6 +23,26 @@ function ProductCard({ products }) {
   const { isOrderLoading, orderError, orderCount } = useSelector(
     (state) => state.order,
   );
+
+  const { productIds: wishlistIds, hasFetched: wishlistFetched } = useSelector(
+    (state) => state.wishlist,
+  );
+
+  useEffect(() => {
+    if (!wishlistFetched) dispatch(fetchWishlist());
+  }, [dispatch, wishlistFetched]);
+
+  const handleWishlist = (e, item) => {
+    e.stopPropagation();
+    dispatch(toggleWishlist(item._id))
+      .unwrap()
+      .then((res) => toast.success(res?.data?.message))
+      .catch((err) =>
+        toast.error(
+          typeof err === "string" ? err : "Failed to update wishlist",
+        ),
+      );
+  };
 
   useEffect(() => {
     dispatch(countOrder());
@@ -92,7 +113,7 @@ function ProductCard({ products }) {
         const isAdded = itemStatus === "added";
         const isLoading = itemStatus === "loading";
         const isError = itemStatus === "error";
-
+        const isWishlisted = wishlistIds.includes(item._id);
         return (
           <div
             onClick={() => navigate(`/user/shop/product/${item._id}`)}
@@ -122,13 +143,14 @@ function ProductCard({ products }) {
 
               <button
                 className="absolute top-2.5 right-2.5 bg-white border border-gray-100 rounded-full w-8 h-8 flex items-center justify-center text-gray-300 hover:text-red-400 transition-colors"
-                aria-label="Add to wishlist"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  dispatch(toggleWishlist(item._id));
-                }}
+                aria-label={
+                  isWishlisted ? "Remove from wishlist" : "Add to wishlist"
+                }
+                onClick={(e) => handleWishlist(e, item)}
               >
-                <HeartIcon className="size-4" />
+                <HeartIcon
+                  className={`size-4 ${isWishlisted ? "fill-red-500 stroke-red-500" : ""}`}
+                />
               </button>
             </div>
 

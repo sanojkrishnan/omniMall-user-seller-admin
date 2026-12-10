@@ -13,7 +13,6 @@ import ErrorFallback from "../../components/ui/ErrorFallback";
 import SearchNotFound from "../../components/ui/SearchNotFound";
 import { useSearchDebounce } from "../../hooks/useSearchDebounce";
 import H1 from "../../components/ui/H1";
-import P2 from "../../components/ui/P2";
 
 function Shop() {
   const dispatch = useDispatch();

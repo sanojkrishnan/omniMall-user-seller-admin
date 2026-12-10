@@ -3,38 +3,66 @@ import { extractError } from "../../utils/errorExtractor";
 import { getErrorMessage } from "../../utils/getErrorMessage";
 import { wishlistAPI } from "../../services/wishlistService";
 
-// Initial state
 const initialState = {
-  wishlist: [],
+  productIds: [],
+  products: [],
+  hasFetched: false,
   isWishlistLoading: false,
   wishlistError: null,
   wishlistErrorCode: null,
   wishlistMessage: null,
-
-  page: 0,
-  totalPages: 0,
-  totalSellers: 0,
 };
 
-// Thunks
+export const fetchWishlist = createAsyncThunk(
+  "wishlist/fetchWishlist",
+  async (_, { rejectWithValue }) => {
+    try {
+      return await wishlistAPI.fetchWishlist();
+    } catch (err) {
+      return rejectWithValue(extractError(err, "Failed to load wishlist"));
+    }
+  },
+  {
+    // many ProductCards can mount at once; only fetch once at a time
+    condition: (_, { getState }) => !getState().wishlist.isWishlistLoading,
+  },
+);
 
-// Fetch all sellers
+export const fetchAllWishlists = createAsyncThunk(
+  "wishlist/fetchAllWishlists",
+  async ({ pagination = {}, uniqueWishlists }, { rejectWithValue }) => {
+    try {
+      return await wishlistAPI.fetchAllWishlists({
+        pagination,
+        uniqueWishlists,
+      });
+    } catch (err) {
+      return rejectWithValue(extractError(err, "Failed to load wishlist"));
+    }
+  },
+  {
+    // many ProductCards can mount at once; only fetch once at a time
+    condition: (_, { getState }) => !getState().wishlist.isWishlistLoading,
+  },
+);
+
 export const toggleWishlist = createAsyncThunk(
   "wishlist/toggleWishlist",
-  async ({ productId }, { rejectWithValue }) => {
+  async (productId, { rejectWithValue }) => {
     try {
-      const data = await wishlistAPI.toggleWishlist({
-        productId,
-      });
-
-      return data;
+      return await wishlistAPI.toggleWishlist({ productId });
     } catch (err) {
-      return rejectWithValue(extractError(err, "Failed to toggle wishlist"));
+      return rejectWithValue(extractError(err, "Failed to update wishlist"));
     }
   },
 );
 
-// Slice
+const flip = (state, productId) => {
+  state.productIds = state.productIds.includes(productId)
+    ? state.productIds.filter((id) => id !== productId)
+    : [...state.productIds, productId];
+};
+
 const wishlistSlice = createSlice({
   name: "wishlist",
   initialState,
@@ -44,43 +72,49 @@ const wishlistSlice = createSlice({
       state.wishlistError = null;
       state.wishlistErrorCode = null;
     },
-
-    clearWishlistState(state) {
-      state.wishlistMessage = null;
-      state.wishlistError = null;
-      state.wishlist = null;
-    },
-    logoutWishlist(state) {
-      state.wishlist = null;
-      state.wishlistToken = null;
-    },
+    clearWishlistState: () => initialState,
+    logoutWishlist: () => initialState,
   },
 
   extraReducers: (builder) => {
-    // Fetch all sellers
     builder
-      .addCase(toggleWishlist.pending, (state) => {
+      // Fetch
+      .addCase(fetchWishlist.pending, (state) => {
         state.isWishlistLoading = true;
         state.wishlistError = null;
       })
-      .addCase(toggleWishlist.fulfilled, (state, action) => {
+      .addCase(fetchWishlist.fulfilled, (state, action) => {
+        const data = action.payload?.data?.data;
         state.isWishlistLoading = false;
-
-        state.wishlist = action.payload?.data?.data ?? [];
-
-        state.totalPages = action.payload?.data?.pagination?.totalPages ?? 0;
-
-        state.totalSellers = action.payload?.data?.pagination?.total ?? 0;
-
-        state.page = action.payload?.data?.pagination?.page ?? 0;
-
-        state.wishlistError = null;
+        state.hasFetched = true;
+        state.productIds = data?.productIds ?? [];
+        state.products = data?.products ?? [];
       })
-      .addCase(toggleWishlist.rejected, (state, action) => {
+      .addCase(fetchWishlist.rejected, (state, action) => {
         state.isWishlistLoading = false;
+        state.hasFetched = true;
         state.wishlistError = getErrorMessage(action.payload);
         state.wishlistErrorCode = action.payload?.status;
-        state.wishlist = [];
+      })
+
+      // Toggle (optimistic)
+      .addCase(toggleWishlist.pending, (state, action) => {
+        flip(state, action.meta.arg);
+      })
+      .addCase(toggleWishlist.fulfilled, (state, action) => {
+        const data = action.payload?.data?.data;
+        if (data?.productIds) state.productIds = data.productIds;
+        if (!data?.added) {
+          state.products = state.products.filter(
+            (p) => p._id !== action.meta.arg,
+          );
+        }
+        state.wishlistMessage = action.payload?.data?.message ?? null;
+      })
+      .addCase(toggleWishlist.rejected, (state, action) => {
+        flip(state, action.meta.arg); // undo the optimistic change
+        state.wishlistError = getErrorMessage(action.payload);
+        state.wishlistErrorCode = action.payload?.status;
       });
   },
 });
